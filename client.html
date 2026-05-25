@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Kolo App Support</title>
+<style>
+*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",sans-serif}body{margin:0;background:#f5f5f7;height:100vh;display:flex;justify-content:center}.app{width:100%;max-width:430px;height:100vh;background:#fff;display:flex;flex-direction:column}.header{height:64px;padding:0 18px;display:flex;align-items:center;gap:14px;border-bottom:1px solid #e5e5ea;font-size:20px;font-weight:700}.close{font-size:32px;color:#222}.brand{display:flex;align-items:center;gap:8px}.verify-badge{width:22px;height:22px;border-radius:50%;background:#0A84FF;color:white;font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(10,132,255,.3)}.chat{flex:1;padding:18px 14px;overflow-y:auto;background:#fff}.support-label{display:flex;align-items:center;gap:8px;margin:16px 0 6px;color:#9a9a9a;font-size:14px}.avatar{width:30px;height:30px;border-radius:50%;background:#ffdf45;display:flex;align-items:center;justify-content:center}.msg-wrap{margin-bottom:12px}.message{max-width:78%;padding:14px 16px;font-size:17px;line-height:1.35;border-radius:22px;word-wrap:break-word}.bot{background:#f1f1f3;color:#222;border-top-left-radius:6px}.client{background:#00CF31;color:#fff;margin-left:auto;border-top-right-radius:6px}.meta{font-size:11px;color:#aaa;margin-top:4px}.meta.client-meta{text-align:right}.upload-preview{max-width:210px;border-radius:18px;margin-left:auto;display:block}.typing{font-size:13px;color:#999;margin:8px 0 0 8px}.input-area{padding:10px 12px 18px;border-top:1px solid #e5e5ea;display:flex;align-items:center;gap:10px;background:#fff}.upload-btn{font-size:30px;cursor:pointer;color:#222}input[type=file]{display:none}textarea{flex:1;resize:none;border:none;background:#f1f1f3;border-radius:24px;padding:13px 16px;font-size:16px;outline:none;height:46px}.send{border:none;background:transparent;font-size:28px;color:#00CF31;cursor:pointer}.lock{font-size:12px;color:#8e8e93;text-align:center;padding:7px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header"><div class="close">×</div><div class="brand"><div class="verify-badge">✓</div><div>Kolo App Support</div></div></div>
+  <div class="lock">🔒 End-to-end encrypted support chat</div>
+  <div class="chat" id="chat"></div>
+  <div class="typing" id="typing"></div>
+  <div class="input-area">
+    <label class="upload-btn" for="imageUpload">+</label><input type="file" id="imageUpload" accept="image/*" />
+    <textarea id="messageInput" placeholder="Chat with Support"></textarea>
+    <button class="send" id="sendBtn">➤</button>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, push, set, onChildAdded, onValue, update, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+// 1) Create a Firebase project, enable Realtime Database, then paste your config here.
+const firebaseConfig = {
+  apiKey: "PASTE_YOUR_FIREBASE_API_KEY",
+  authDomain: "PASTE_PROJECT.firebaseapp.com",
+  databaseURL: "https://PASTE_PROJECT-default-rtdb.firebaseio.com",
+  projectId: "PASTE_PROJECT",
+  storageBucket: "PASTE_PROJECT.appspot.com",
+  messagingSenderId: "PASTE_SENDER_ID",
+  appId: "PASTE_APP_ID"
+};
+
+// Change this secret. Use the same value in admin.html. Without it, chats cannot be read.
+const SHARED_SECRET = "CHANGE-THIS-KOLO-PRIVATE-KEY";
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const chat = document.getElementById("chat");
+const input = document.getElementById("messageInput");
+const typing = document.getElementById("typing");
+const upload = document.getElementById("imageUpload");
+const sendBtn = document.getElementById("sendBtn");
+const roomId = localStorage.getItem("kolo_room_id") || crypto.randomUUID();
+localStorage.setItem("kolo_room_id", roomId);
+const roomRef = ref(db, `rooms/${roomId}`);
+const messagesRef = ref(db, `rooms/${roomId}/messages`);
+const typingRef = ref(db, `rooms/${roomId}/typing/client`);
+const agentTypingRef = ref(db, `rooms/${roomId}/typing/agent`);
+
+async function key(){const enc=new TextEncoder();const mat=await crypto.subtle.importKey("raw",enc.encode(SHARED_SECRET),"PBKDF2",false,["deriveKey"]);return crypto.subtle.deriveKey({name:"PBKDF2",salt:enc.encode("kolo-support"),iterations:100000,hash:"SHA-256"},mat,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
+async function encrypt(text){const iv=crypto.getRandomValues(new Uint8Array(12));const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},await key(),new TextEncoder().encode(text));return {iv:btoa(String.fromCharCode(...iv)),cipher:btoa(String.fromCharCode(...new Uint8Array(cipher)))}}
+async function decrypt(payload){try{const iv=Uint8Array.from(atob(payload.iv),c=>c.charCodeAt(0));const data=Uint8Array.from(atob(payload.cipher),c=>c.charCodeAt(0));const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv},await key(),data);return new TextDecoder().decode(plain)}catch{return "[Encrypted message - wrong key]"}}
+function time(ts){return ts?new Date(ts).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"sending..."}
+function label(){const l=document.createElement("div");l.className="support-label";l.innerHTML='<div class="avatar">🙂</div><span>Advocate</span>';chat.appendChild(l)}
+function draw(sender, content, type, ts, seen){if(sender==="agent")label();const wrap=document.createElement("div");wrap.className="msg-wrap";if(type==="image"){const img=document.createElement("img");img.src=content;img.className="upload-preview";wrap.appendChild(img)}else{const d=document.createElement("div");d.className=`message ${sender==="client"?"client":"bot"}`;d.textContent=content;wrap.appendChild(d)}const m=document.createElement("div");m.className=`meta ${sender==="client"?"client-meta":""}`;m.textContent=`${time(ts)}${sender==="client"?" • "+(seen?"Seen":"Delivered"):""}`;wrap.appendChild(m);chat.appendChild(wrap);chat.scrollTop=chat.scrollHeight}
+async function sendMessage(type="text", body=input.value.trim()){if(!body)return;const encrypted=await encrypt(body);await push(messagesRef,{sender:"client",type,encrypted,createdAt:serverTimestamp(),seen:false});input.value="";await set(typingRef,false)}
+async function autoWelcome(){await set(roomRef,{createdAt:serverTimestamp(),clientRoom:roomId});const encrypted=await encrypt("Hello, welcome to Kolo App Support. Please let me know, how can I help you?");await push(messagesRef,{sender:"agent",agentName:"Advocate",type:"text",encrypted,createdAt:serverTimestamp(),seen:true,system:true})}
+onValue(messagesRef,s=>{if(!s.exists())autoWelcome()},{onlyOnce:true});
+onChildAdded(messagesRef,async snap=>{const msg=snap.val();const content=await decrypt(msg.encrypted);draw(msg.sender,content,msg.type,msg.createdAt,msg.seen);if(msg.sender==="agent")update(ref(db,`rooms/${roomId}/messages/${snap.key}`),{seen:true})});
+onValue(agentTypingRef,s=>typing.textContent=s.val()?"Kolo Support is typing…":"");
+let timer;input.addEventListener("input",()=>{set(typingRef,true);clearTimeout(timer);timer=setTimeout(()=>set(typingRef,false),1200)});sendBtn.onclick=()=>sendMessage();
+input.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage()}});
+upload.addEventListener("change",()=>{const f=upload.files[0];if(!f)return;const r=new FileReader();r.onload=e=>sendMessage("image",e.target.result);r.readAsDataURL(f)});
+if("Notification" in window) Notification.requestPermission();
+</script>
+</body>
+</html>
